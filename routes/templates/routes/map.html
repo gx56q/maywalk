@@ -1,0 +1,115 @@
+{% load static %}
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Карта маршрутов — Майская прогулка</title>
+  <link rel="preconnect" href="https://tile.openstreetmap.org">
+  <link rel="preload" as="font" href="{% static 'routes/unbounded-cyr.woff2' %}" type="font/woff2" crossorigin>
+  <link rel="icon" href="{% static 'routes/logo.png' %}">
+  <link rel="stylesheet" href="{% static 'routes/leaflet/leaflet.css' %}">
+  <link rel="stylesheet" href="{% static 'routes/map.css' %}">
+  <script defer src="{% static 'routes/leaflet/leaflet.js' %}"></script>
+  <script defer src="{% static 'routes/frequency.js' %}"></script>
+  <script defer src="{% static 'routes/map.js' %}"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 18 6M7 6h11v11"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+    <symbol id="fitIcon" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="fold" viewBox="0 0 24 24"><path d="m7 4 8 8-8 8"/></symbol>
+    <symbol id="pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/></symbol>
+    <symbol id="layers" viewBox="0 0 24 24"><path d="M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+    <symbol id="routeIcon" viewBox="0 0 24 24"><circle cx="5" cy="18" r="3"/><circle cx="19" cy="5" r="3"/><path d="M8 18h10a3 3 0 0 0 0-6H6a3.5 3.5 0 0 1 0-7h10"/></symbol>
+  </svg>
+  <header>
+    <a class="brand" href="https://mayprogulka.ru/" title="Сайт Майской прогулки"><img src="{% static 'routes/logo.png' %}" width="54" height="54" alt="Майская прогулка"></a>
+    <h1>Карта маршрутов</h1>
+    <nav>
+      <a href="https://mayprogulka.ru/">Главная</a>
+      <a href="https://mayprogulka.ru/about/uchast/">Участникам</a>
+      <a href="https://mayprogulka.ru/archive/routes_archive/">Архив</a>
+      <button id="about">О карте</button>
+    </nav>
+  </header>
+  <main>
+    <aside id="panel" aria-label="Архив маршрутов">
+      <div class="panel-title">
+        <h2>Фильтры</h2>
+        <button id="reset">Сбросить</button>
+        <button id="hide" aria-label="Закрыть список"><svg><use href="#close"/></svg></button>
+      </div>
+      <div id="filters">
+        <div class="tabs" hidden role="group" aria-label="Тип маршрута">
+          <button type="button" value="" aria-pressed="true">Все</button>
+          <button type="button" value="walk" aria-pressed="false">Пешком</button>
+          <button type="button" value="bike" aria-pressed="false">На велосипеде</button>
+        </div>
+        <div class="interval" id="year">
+          <div class="caption">Годы <output></output></div>
+          <div id="histogram" aria-label="Выбрать один год"></div>
+          <div class="slider">
+            <input id="yearFrom" type="range" min="0" aria-label="Год от">
+            <input id="yearTo" type="range" min="0" aria-label="Год до">
+          </div>
+        </div>
+        <div class="interval" id="km">
+          <div class="caption">Дистанция <output></output></div>
+          <div class="slider">
+            <input id="kmFrom" type="range" min="0" aria-label="Дистанция от">
+            <input id="kmTo" type="range" min="0" aria-label="Дистанция до">
+          </div>
+        </div>
+        <div class="start">
+          <svg aria-hidden="true"><use href="#pin"/></svg>
+          <select id="start" aria-label="Место старта"><option value="">Все места старта</option></select>
+          <svg aria-hidden="true"><use href="#fold"/></svg>
+        </div>
+      </div>
+      <div class="summary">
+        <h2>Маршруты</h2>
+        <output id="count" aria-live="polite"></output>
+        <button id="toggle" type="button"></button>
+      </div>
+      <div id="list"></div>
+      <button id="showMap">Показать на карте</button>
+    </aside>
+    <section id="stage" aria-label="Карта Екатеринбурга">
+      <div id="map" data-city="{% static 'routes/city.webp' %}"></div>
+      <div class="modes" role="group" aria-label="Слой карты">
+        <button id="tracks" aria-pressed="true"><svg aria-hidden="true"><use href="#routeIcon"/></svg>Маршруты</button>
+        <button id="heatmap" aria-pressed="false"><svg aria-hidden="true"><use href="#layers"/></svg>Частота</button>
+      </div>
+      <button id="base" title="Переключить подложку карты">Обзорная карта</button>
+      <div class="tools">
+        <button id="plus" aria-label="Приблизить">+</button>
+        <button id="minus" aria-label="Отдалить">−</button>
+        <button id="fit" title="Показать выбранные маршруты" aria-label="Показать выбранные маршруты"><svg><use href="#fitIcon"/></svg></button>
+      </div>
+      <section id="detail" aria-label="Выбранный маршрут" hidden>
+        <button id="closeDetail" aria-label="Закрыть маршрут"><svg><use href="#close"/></svg></button>
+        <div id="description" aria-live="polite"></div>
+      </section>
+      <div id="notice" role="status" hidden></div>
+      <div id="legend" hidden></div>
+      <button id="showFilters"><svg aria-hidden="true"><use href="#routeIcon"/></svg>Маршруты и фильтры <span></span><svg aria-hidden="true"><use href="#fold"/></svg></button>
+      <noscript>Для просмотра карты включите JavaScript.</noscript>
+    </section>
+  </main>
+  <dialog id="help" aria-labelledby="aboutTitle">
+    <form method="dialog"><button aria-label="Закрыть"><svg><use href="#close"/></svg></button></form>
+    <h2 id="aboutTitle">Архив Майской прогулки</h2>
+    <p>Здесь собраны маршруты с известными треками. В архиве организаторов есть и другие дистанции.</p>
+    <p>Нажмите на столбик, чтобы выбрать один год. Передвигайте границы шкал для выбора периода и дистанции.</p>
+    <p>Цвет линии соответствует году в списке. Галочки включают отдельные маршруты или весь год. Нажмите на название, чтобы приблизить маршрут.</p>
+    <p>Стрелка вниз скачивает оригинал GPX. Наклонная стрелка открывает источник. В архиве указаны заявленные дистанции, длина записи может отличаться.</p>
+    <p>«Частота» показывает число выбранных треков в каждом квадрате со стороной около 250 м. Повторные проходы одного маршрута учитываются один раз.</p>
+    <p>С подробной картой видны улицы и номера домов. Без интернета можно использовать обзорную карту Екатеринбурга.</p>
+    <a href="https://mayprogulka.ru/archive/routes_archive/" target="_blank" rel="noopener">Архив организаторов <svg><use href="#arrow"/></svg></a>
+  </dialog>
+  {{ routes|json_script:"data" }}
+</body>
+</html>
