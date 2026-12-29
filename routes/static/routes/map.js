@@ -4,7 +4,7 @@ const byId = id => document.getElementById(id);
 const routes = JSON.parse(byId("data").textContent);
 const years = [...new Set(routes.map(r => r.year))].sort((a,b) => b-a);
 const palette = ["#1459cc", "#da471d", "#078055", "#9742b5", "#dc2779",
-    "#008599", "#af6322", "#4955aa", "#427b16", "#b52d34"];
+    "#008599", "#af6322", "#4955aa", "#427b16", "#b52d34", "#603599", "#23242b"];
 const colors = new Map(years.map((year, i) => [year, palette[i % palette.length]]));
 const mobile = matchMedia("(max-width:760px), (max-height:520px)");
 const map = L.map("map", {

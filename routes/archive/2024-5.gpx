@@ -26,10 +26,6 @@
 <trk>
  <name>MP2024_50</name>
  <trkseg>
-  <trkpt lat="56.84290376" lon="60.65229303"></trkpt>
-  <trkpt lat="56.84278621" lon="60.65114467"></trkpt>
-  <trkpt lat="56.84271580" lon="60.65036683"></trkpt>
-  <trkpt lat="56.84259550" lon="60.65039902"></trkpt>
   <trkpt lat="56.84228743" lon="60.64760952"></trkpt>
   <trkpt lat="56.84303560" lon="60.64730911"></trkpt>
   <trkpt lat="56.84287130" lon="60.64588218"></trkpt>
@@ -502,7 +498,7 @@
   <trkpt lat="56.84302851" lon="60.65379224"></trkpt>
   <trkpt lat="56.84295207" lon="60.65292321"></trkpt>
   <trkpt lat="56.84293301" lon="60.65232958"></trkpt>
-  <trkpt lat="56.84336724" lon="60.65216329"></trkpt>
+  <trkpt lat="56.84262354" lon="60.65041508"></trkpt>
  </trkseg>
 </trk>
 </gpx>

@@ -37,6 +37,30 @@ class GpxTests(SimpleTestCase):
 
 
 class MapTests(TestCase):
+    def test_ttrails_archive(self):
+        routes = self.client.get(reverse("routes:map")).context["routes"]
+        tracks = [r for r in routes if r["source"].startswith("https://ttrails.ru/routes/")]
+        expected = {
+            (2013, 20): 114, (2016, 17): 104, (2017, 18): 140, (2017, 27): 225,
+            (2017, 50): 349, (2018, 18): 145, (2018, 35): 250,
+            (2019, 18): 137, (2019, 36): 274,
+        }
+        self.assertCountEqual([(r["year"], r["km"]) for r in tracks], expected.keys())
+        for r in tracks:
+            self.assertEqual(r["kind"], "bike" if r["year"] == 2013 else "walk")
+            self.assertEqual(len(r["lines"][0]), expected[r["year"], r["km"]])
+            self.assertNotIn("url", r)
+
+    def test_organizer_tracks_replaced_without_duplicates(self):
+        tracks = Route.objects.filter(year=2024)
+        self.assertEqual(tracks.count(), 5)
+        for route in tracks:
+            data = (ARCHIVE / route.filename).read_bytes()
+            self.assertEqual(route.gpx, data)
+            self.assertEqual(route.lines, segments(data))
+        self.assertEqual([len(r.lines[0]) for r in tracks.order_by("filename")],
+                         [156, 248, 183, 349, 473])
+
     def test_only_routes_with_tracks_are_listed(self):
         routes = self.client.get(reverse("routes:map")).context["routes"]
         for r in routes:
@@ -105,7 +129,7 @@ class AdminTests(TestCase):
         for data in invalid:
             response = self.client.post(self.url, {**self.fields, **data})
             self.assertIn("upload", response.context["adminform"].form.errors)
-        self.assertFalse(Route.objects.filter(kind="bike").exists())
+        self.assertFalse(Route.objects.filter(kind="bike", filename__isnull=False).exists())
 
     def test_list_editor_hides_route_and_keeps_track(self):
         self.client.force_login(self.staff)
@@ -135,11 +159,12 @@ class AdminTests(TestCase):
         upload = SimpleUploadedFile("bike.gpx", original)
         result = self.client.post(self.url, {**self.fields, "upload": upload})
         self.assertEqual(result.status_code, 302)
-        route = Route.objects.get(kind="bike")
+        route = Route.objects.get(kind="bike", filename__isnull=False)
         url = reverse("admin:routes_route_change", args=[route.pk])
 
         def public_bikes():
-            return [r for r in self.client.get(reverse("routes:map")).context["routes"] if r["kind"] == "bike"]
+            routes = self.client.get(reverse("routes:map")).context["routes"]
+            return [r for r in routes if r["kind"] == "bike" and r.get("url")]
 
         bike, = public_bikes()
         self.assertEqual(bike["lines"], segments(original))

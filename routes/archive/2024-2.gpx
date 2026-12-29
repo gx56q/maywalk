@@ -2,7 +2,7 @@
 <gpx>
  <metadata>
  </metadata>
-<wpt lat="56.84395094" lon="60.65312875">
+<wpt lat="56.84248977" lon="60.64900698">
  <name><![CDATA[МП2024_СТАРТ/ФИНИШ]]></name>
 </wpt>
 <wpt lat="56.826752" lon="60.624888">
@@ -17,10 +17,6 @@
 <trk>
  <name>MP2024_17is</name>
  <trkseg>
-  <trkpt lat="56.84290376" lon="60.65229303"></trkpt>
-  <trkpt lat="56.84278621" lon="60.65114467"></trkpt>
-  <trkpt lat="56.84271580" lon="60.65036683"></trkpt>
-  <trkpt lat="56.84259550" lon="60.65039902"></trkpt>
   <trkpt lat="56.84228743" lon="60.64760952"></trkpt>
   <trkpt lat="56.84303560" lon="60.64730911"></trkpt>
   <trkpt lat="56.84287130" lon="60.64588218"></trkpt>
@@ -269,13 +265,7 @@
   <trkpt lat="56.84593708" lon="60.64901406"></trkpt>
   <trkpt lat="56.84595557" lon="60.64912488"></trkpt>
   <trkpt lat="56.84456555" lon="60.64965615"></trkpt>
-  <trkpt lat="56.84463596" lon="60.65042863"></trkpt>
-  <trkpt lat="56.84435357" lon="60.65053604"></trkpt>
-  <trkpt lat="56.84438145" lon="60.65074525"></trkpt>
-  <trkpt lat="56.84403084" lon="60.65182618"></trkpt>
-  <trkpt lat="56.84404111" lon="60.65208367"></trkpt>
-  <trkpt lat="56.84409979" lon="60.65271936"></trkpt>
-  <trkpt lat="56.84400297" lon="60.65301440"></trkpt>
+  
  </trkseg>
 </trk>
 </gpx>
