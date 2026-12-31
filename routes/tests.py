@@ -1,18 +1,26 @@
 import csv
 import json
 import re
+from datetime import date
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from .archive import ARCHIVE, segments
+from .archive import ARCHIVE, map_segments, segments
 from .models import Route
 
 
 class GpxTests(SimpleTestCase):
+    def test_long_route_can_cross_the_edge_of_the_city_map(self):
+        data = b'<gpx><rte><rtept lat="56.8" lon="60.6"/><rtept lat="56.8" lon="59.95"/></rte></gpx>'
+        self.assertEqual(map_segments(data, 0), [[[56.8, 60.6], [56.8, 59.95]]])
+        with self.assertRaises(ValueError):
+            map_segments(data.replace(b"59.95", b"0"), 0)
+
     def test_keeps_gaps_and_multiple_tracks(self):
         points = b'<trkpt lat="56.8" lon="60.6"/><trkpt lat="56.9" lon="60.7"/>'
         segment = b"<trkseg>" + points + b"</trkseg>"
@@ -44,6 +52,22 @@ class GpxTests(SimpleTestCase):
 
 
 class MapTests(TestCase):
+    def test_two_starts_in_one_year_keep_their_dates(self):
+        for day in (12, 19):
+            Route.objects.create(
+                name="Тест", year=2028, event_date=date(2028, 5, day), km=80, start="УрФУ",
+                lines=[[[56.8, 60.6], [56.9, 60.7]]], source="https://example.org/route", published=True,
+            )
+        routes = self.client.get(reverse("routes:map")).context["routes"]
+        self.assertCountEqual([r["event_date"] for r in routes if r["name"] == "Тест"],
+                              ["2028-05-12", "2028-05-19"])
+
+    def test_date_must_belong_to_the_season(self):
+        route = Route(year=2028, event_date=date(2027, 5, 1))
+        with self.assertRaises(ValidationError) as error:
+            route.clean()
+        self.assertIn("event_date", error.exception.message_dict)
+
     def test_public_sources_match_history(self):
         history = json.loads((ARCHIVE / "history.json").read_text(encoding="utf-8"))
         routes = self.client.get(reverse("routes:map")).context["routes"]
@@ -62,6 +86,7 @@ class MapTests(TestCase):
                 route = downloads[row["file"]]
                 self.assertEqual(route["kind"], row["kind"])
                 self.assertEqual(route["year"], int(row["year"]))
+                self.assertEqual(route.get("event_date") or "", row.get("event_date") or "")
                 self.assertEqual(route["km"], float(row["km"]))
                 self.assertEqual(route["name"], row["name"])
                 self.assertEqual(route["start"], row["start"])
@@ -150,12 +175,22 @@ class AdminTests(TestCase):
             {"upload": SimpleUploadedFile("test.gpx", b"<gpx/>")},
             {"upload": SimpleUploadedFile("bad.gpx", b'<?xml version="1.0" encoding="madeup"?><gpx/>')},
             {"upload": SimpleUploadedFile("test.gpx", b'<gpx><rte><rtept lat="0" lon="0"/><rtept lat="1" lon="1"/></rte></gpx>')},
-            {"upload": SimpleUploadedFile("test.gpx", b"x" * (2 * 1024 * 1024 + 1))},
+            {"upload": SimpleUploadedFile("test.gpx", b"x" * (10 * 1024 * 1024 + 1))},
         ]
         for data in invalid:
             response = self.client.post(self.url, {**self.fields, **data})
             self.assertIn("upload", response.context["adminform"].form.errors)
         self.assertFalse(Route.objects.filter(name=self.fields["name"]).exists())
+
+    def test_large_gpx_keeps_all_bytes(self):
+        self.client.force_login(self.staff)
+        original = (ARCHIVE / "2024-1.gpx").read_bytes() + b" " * (2 * 1024 * 1024)
+        upload = SimpleUploadedFile("long.gpx", original)
+        response = self.client.post(self.url, {**self.fields, "upload": upload, "event_date": "2027-05-16"})
+        self.assertEqual(response.status_code, 302)
+        route = Route.objects.get(name=self.fields["name"])
+        self.assertEqual(route.event_date, date(2027, 5, 16))
+        self.assertEqual(route.gpx, original)
 
     def test_changing_skip_tracks_rebuilds_lines_and_rejects_empty_result(self):
         self.client.force_login(self.staff)
@@ -206,7 +241,7 @@ class AdminTests(TestCase):
         original = (ARCHIVE / "2024-1.gpx").read_bytes()
         initial = self.client.get(url).context["adminform"].form.initial
         upload = SimpleUploadedFile("original.gpx", original)
-        response = self.client.post(url, {**initial, "upload": upload})
+        response = self.client.post(url, {**initial, "event_date": "", "upload": upload})
         self.assertEqual(response.status_code, 302)
         route.refresh_from_db()
         self.assertEqual(route.source, "")

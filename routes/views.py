@@ -11,10 +11,14 @@ from .models import Route
 
 def render_map(request=None):
     routes = list(Route.objects.filter(published=True).values(
-        "name", "year", "km", "kind", "start", "lines", "source", "filename"
+        "name", "year", "event_date", "km", "kind", "start", "lines", "source", "filename"
     ))
     for row in routes:
         row["km"] = float(row["km"])
+        if row["event_date"]:
+            row["event_date"] = row["event_date"].isoformat()
+        else:
+            del row["event_date"]
         filename = row.pop("filename")
         if filename:
             row["file"] = filename

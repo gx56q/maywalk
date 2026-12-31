@@ -11,7 +11,11 @@ ARCHIVE = Path(__file__).parent / "archive"
 
 
 def historical_routes():
-    return json.loads((ARCHIVE / "history.json").read_text(encoding="utf-8"))
+    rows = json.loads((ARCHIVE / "history.json").read_text(encoding="utf-8"))
+    # Миграции 0002 и 0003 выполняются до появления поля даты.
+    for row in rows:
+        row.pop("event_date", None)
+    return rows
 
 
 def point(node):
@@ -51,10 +55,16 @@ def segments(data, skip_tracks=0):
 
 def map_segments(data, skip_tracks):
     lines = segments(data, skip_tracks)
+    near_city = False
     for line in lines:
         for lat, lon in line:
-            if not (56.53 <= lat <= 57.1 and 60 <= lon <= 61.36):
-                raise ValueError("Трек выходит за границы карты Екатеринбурга.")
+            # Запас около 80 км за краем обзорной карты для длинных дистанций.
+            if not (55.8 <= lat <= 57.84 and 58.65 <= lon <= 62.72):
+                raise ValueError("Проверьте координаты трека. Есть точки далеко за пределами Екатеринбурга.")
+            if 56.53 <= lat <= 57.1 and 60 <= lon <= 61.36:
+                near_city = True
+    if not near_city:
+        raise ValueError("Маршрут должен проходить через Екатеринбург или его окрестности.")
     return lines
 
 

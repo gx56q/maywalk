@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="{% static 'routes/map.css' %}">
   <script defer src="{% static 'routes/leaflet/leaflet.js' %}"></script>
   <script defer src="{% static 'routes/frequency.js' %}"></script>
+  <script defer src="{% static 'routes/frequency-layer.js' %}"></script>
   <script defer src="{% static 'routes/map.js' %}"></script>
 </head>
 <body>
@@ -49,7 +50,12 @@
           <button type="button" value="bike" aria-pressed="false">На велосипеде</button>
         </div>
         <div class="interval" id="year">
-          <div class="caption">Годы <output></output></div>
+          <div class="caption">Годы
+            <button type="button" id="chooseYear" aria-haspopup="dialog" aria-controls="yearPicker">
+              <span class="sr-only">Выбрать год, сейчас </span><span id="period"></span>
+              <svg aria-hidden="true"><use href="#fold"/></svg>
+            </button>
+          </div>
           <div id="histogram" aria-label="Выбрать один год"></div>
           <div class="slider">
             <input id="yearFrom" type="range" min="0" aria-label="Год от">
@@ -99,14 +105,22 @@
       <noscript>Для просмотра карты включите JavaScript.</noscript>
     </section>
   </main>
+  <dialog id="yearPicker" aria-labelledby="yearTitle">
+    <div class="picker-head">
+      <h2 id="yearTitle">Выберите год</h2>
+      <form method="dialog"><button aria-label="Закрыть выбор года"><svg><use href="#close"/></svg></button></form>
+    </div>
+    <div id="yearGrid"></div>
+    <button id="allYears">Все годы</button>
+  </dialog>
   <dialog id="help" aria-labelledby="aboutTitle">
     <form method="dialog"><button aria-label="Закрыть"><svg><use href="#close"/></svg></button></form>
     <h2 id="aboutTitle">Архив Майской прогулки</h2>
     <p>Здесь собраны маршруты с известными треками. В архиве организаторов есть и другие дистанции.</p>
-    <p>Нажмите на столбик, чтобы выбрать один год. Передвигайте границы шкал для выбора периода и дистанции.</p>
+    <p>Нажмите на даты рядом с «Годы», чтобы выбрать один сезон или вернуться ко всем годам. Для периода и дистанции передвигайте границы шкал.</p>
     <p>Цвет линии соответствует году в списке. Пунктиром показаны веломаршруты. Галочки включают отдельные маршруты или весь год. Нажмите на название, чтобы приблизить маршрут.</p>
     <p>Стрелка вниз скачивает оригинал GPX. Наклонная стрелка открывает источник. В архиве указаны заявленные дистанции, длина записи может отличаться.</p>
-    <p>«Частота» показывает число выбранных треков в каждом квадрате со стороной около 250 м. Повторные проходы одного маршрута учитываются один раз.</p>
+    <p>«Частота» считает выбранные маршруты в квадратах со стороной около 250 м. Каждый маршрут учитывается один раз. Чем темнее квадрат, тем больше маршрутов. Шкала меняется вместе с выбором. Нажмите на квадрат, чтобы увидеть точное число.</p>
     <p>С подробной картой видны улицы и номера домов. Без интернета можно использовать обзорную карту Екатеринбурга.</p>
     <a href="https://mayprogulka.ru/archive/routes_archive/" target="_blank" rel="noopener">Архив организаторов <svg><use href="#arrow"/></svg></a>
   </dialog>

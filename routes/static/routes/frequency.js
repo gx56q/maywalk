@@ -12,34 +12,60 @@ function cellKey(lat, lon) {
     return Math.floor(lon / lonStep) + "," + Math.floor(lat / latStep);
 }
 
+// Геометрия после загрузки не меняется. При смене фильтров пересчитываем только суммы.
+const coverage = new WeakMap();
+
+function addSegment(cells, start, end) {
+    const x = start[1] / lonStep, y = start[0] / latStep;
+    const dx = end[1] / lonStep - x, dy = end[0] / latStep - y;
+    const cuts = [0, 1];
+    crossings(x, end[1] / lonStep, cuts);
+    crossings(y, end[0] / latStep, cuts);
+    if (cuts.length > 2) cuts.sort((a, b) => a - b);
+
+    // Между пересечениями границ весь отрезок лежит в одной ячейке.
+    for (let j = 1; j < cuts.length; j++) {
+        if (cuts[j] === cuts[j - 1]) continue;
+        const t = (cuts[j - 1] + cuts[j]) / 2;
+        const col = Math.floor(x + dx * t);
+        const row = Math.floor(y + dy * t);
+        const key = col + "," + row;
+        if (!cells.has(key)) cells.set(key, {lat: row * latStep, lon: col * lonStep});
+    }
+}
+
+function routeCells(route) {
+    if (coverage.has(route)) return coverage.get(route);
+    const cells = new Map();
+    for (const line of route.lines) {
+        for (let i = 1; i < line.length; i++) addSegment(cells, line[i - 1], line[i]);
+    }
+    coverage.set(route, cells);
+    return cells;
+}
+
 function frequency(routes) {
     const cells = new Map();
     for (const route of routes) {
-        for (const line of route.lines) {
-            for (let i = 1; i < line.length; i++) {
-                const x = line[i - 1][1] / lonStep, y = line[i - 1][0] / latStep;
-                const endX = line[i][1] / lonStep, endY = line[i][0] / latStep;
-                // Между соседними пересечениями границ весь отрезок лежит в одной ячейке.
-                const cuts = [0, 1];
-                crossings(x, endX, cuts);
-                crossings(y, endY, cuts);
-                cuts.sort((a, b) => a - b);
-                for (let j = 1; j < cuts.length; j++) {
-                    if (cuts[j] === cuts[j - 1]) continue;
-                    const t = (cuts[j - 1] + cuts[j]) / 2;
-                    const col = Math.floor(x + (endX - x) * t);
-                    const row = Math.floor(y + (endY - y) * t);
-                    const key = col + "," + row;
-                    if (!cells.has(key)) cells.set(key, {lat: row * latStep, lon: col * lonStep, count: 0});
-                    const cell = cells.get(key);
-                    if (cell.last !== route) {
-                        cell.count++;
-                        cell.last = route;
-                    }
-                }
-            }
+        for (const [key, point] of routeCells(route)) {
+            const cell = cells.get(key);
+            if (cell) cell.count++;
+            else cells.set(key, {lat: point.lat, lon: point.lon, count: 1});
         }
     }
     return cells;
 }
-if (typeof module !== "undefined") module.exports = {frequency, cellKey};
+
+function frequencyBands(peak) {
+    if (!peak) return [];
+    const colors = ["#ffda67", "#ffae3d", "#f67428", "#db392c", "#aa1644", "#630d3e"];
+    // Узкие интервалы у начала шкалы сохраняют различия между редкими маршрутами.
+    const starts = colors.map((_, i) => 1 + Math.round((peak - 1) * (i / colors.length) ** 2));
+    return [...new Set(starts)].map((min, i, limits) => ({
+        min,
+        max: (limits[i + 1] ?? peak + 1) - 1,
+        color: colors[Math.round(i * (colors.length - 1) / Math.max(1, limits.length - 1))]
+    }));
+}
+
+if (typeof module !== "undefined") module.exports = {frequency, cellKey, frequencyBands};

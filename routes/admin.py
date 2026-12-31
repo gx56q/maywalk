@@ -11,17 +11,17 @@ from .models import Route
 class RouteForm(forms.ModelForm):
     upload = forms.FileField(
         label="Трек GPX", required=False, validators=[FileExtensionValidator(["gpx"])],
-        help_text="До 2 МБ. Чтобы оставить текущий трек, не выбирайте новый файл.",
+        help_text="До 10 МБ. Чтобы оставить текущий трек, не выбирайте новый файл.",
     )
 
     class Meta:
         model = Route
-        fields = ["name", "year", "kind", "km", "start", "upload", "skip_tracks", "published"]
+        fields = ["name", "year", "event_date", "kind", "km", "start", "upload", "skip_tracks", "published"]
 
     def clean_upload(self):
         upload = self.cleaned_data["upload"]
-        if upload and upload.size > 2 * 1024 * 1024:
-            raise forms.ValidationError("Размер файла превышает 2 МБ.")
+        if upload and upload.size > 10 * 1024 * 1024:
+            raise forms.ValidationError("Размер файла превышает 10 МБ.")
         if not upload and self.instance.pk is None:
             raise forms.ValidationError("Загрузите GPX с координатами маршрута.")
         return upload.read() if upload else None
@@ -55,7 +55,7 @@ class RouteForm(forms.ModelForm):
 @admin.register(Route)
 class RouteAdmin(admin.ModelAdmin):
     form = RouteForm
-    list_display = ["name", "year", "kind", "km", "start", "published"]
+    list_display = ["name", "year", "event_date", "kind", "km", "start", "published"]
     list_filter = ["published", "kind", "year"]
     search_fields = ["name", "start"]
     list_editable = ["published"]
