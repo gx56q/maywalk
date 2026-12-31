@@ -1,27 +1,30 @@
 from io import BytesIO
 
-from django.http import FileResponse
-from django.shortcuts import get_object_or_404, render
+from django.http import FileResponse, HttpResponse
+from django.shortcuts import get_object_or_404
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.views.decorators.http import require_safe
 
 from .models import Route
 
 
-@require_safe
-def route_map(request):
-    rows = Route.objects.filter(published=True).values(
+def render_map(request=None):
+    routes = list(Route.objects.filter(published=True).values(
         "name", "year", "km", "kind", "start", "lines", "source", "filename"
-    )
-    routes = []
-    for row in rows:
+    ))
+    for row in routes:
         row["km"] = float(row["km"])
         filename = row.pop("filename")
         if filename:
             row["file"] = filename
             row["url"] = reverse("routes:download", args=[filename])
-        routes.append(row)
-    return render(request, "routes/map.html", {"routes": routes})
+    return render_to_string("routes/map.html", {"routes": routes}, request=request)
+
+
+@require_safe
+def route_map(request):
+    return HttpResponse(render_map(request))
 
 
 @require_safe

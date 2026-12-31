@@ -35,6 +35,11 @@ class GpxTests(SimpleTestCase):
         data = b'<gpx><rte><rtept lat="56" lon="60"/><rtept lat="57" lon="61"/></rte></gpx>'
         self.assertEqual(segments(data), [[[56, 60], [57, 61]]])
 
+    def test_empty_track_does_not_hide_route_points(self):
+        data = (b'<gpx><trk><trkseg/></trk>'
+                b'<rte><rtept lat="56" lon="60"/><rtept lat="57" lon="61"/></rte></gpx>')
+        self.assertEqual(segments(data), [[[56, 60], [57, 61]]])
+
 
 class MapTests(TestCase):
     def test_ttrails_archive(self):
@@ -106,6 +111,7 @@ class MapTests(TestCase):
             url = reverse("routes:download", args=[name])
             self.assertEqual(self.client.get(url).status_code, 404)
 
+
 class AdminTests(TestCase):
     def setUp(self):
         self.url = reverse("admin:routes_route_add")
@@ -123,6 +129,7 @@ class AdminTests(TestCase):
         invalid = [
             {},
             {"upload": SimpleUploadedFile("test.gpx", b"<gpx/>")},
+            {"upload": SimpleUploadedFile("bad.gpx", b'<?xml version="1.0" encoding="madeup"?><gpx/>')},
             {"upload": SimpleUploadedFile("test.gpx", b'<gpx><rte><rtept lat="0" lon="0"/><rtept lat="1" lon="1"/></rte></gpx>')},
             {"upload": SimpleUploadedFile("test.gpx", b"x" * (2 * 1024 * 1024 + 1))},
         ]

@@ -1,10 +1,12 @@
 const assert = require("node:assert/strict");
-const {frequency} = require("./routes/static/routes/frequency.js");
+const {frequency, cellKey} = require("./routes/static/routes/frequency.js");
 const line = [[56.8001, 60.6001], [56.8001, 60.621]];
 const single = frequency([{lines: [line, line]}]);
-assert.ok(single.length >= 5);
-assert.ok(single.every(cell => cell.count === 1));
+assert.ok(single.size >= 5);
+assert.equal(single.get(cellKey(...line[0])).count, 1);
+assert.ok([...single.values()].every(cell => cell.count === 1));
 const shared = frequency([{lines: [line]}, {lines: [line.toReversed()]}]);
-assert.ok(shared.every(cell => cell.count === 2));
+assert.equal(shared.size, single.size);
+assert.ok([...shared.values()].every(cell => cell.count === 2));
 const gap = frequency([{lines: [line, [[56.9, 60.61], [56.9, 60.62]]]}]);
-assert.ok(gap.every(cell => cell.lat < 56.81 || cell.lat > 56.89));
+assert.ok([...gap.values()].every(cell => cell.lat < 56.81 || cell.lat > 56.89));

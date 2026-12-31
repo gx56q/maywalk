@@ -296,18 +296,17 @@ function drawFrequency() {
         legend.append(item);
         return [];
     });
-    const grid = new Map();
-    for (const {lat,lon,count} of frequency(visible)) {
+    const grid = frequency(visible);
+    for (const {lat,lon,count} of grid.values()) {
         const level = levels.findLastIndex(([min]) => count >= min);
         areas[level].push([[lat,lon],[lat+latStep,lon],[lat+latStep,lon+lonStep],[lat,lon+lonStep]]);
-        grid.set(Math.round(lat/latStep) + "," + Math.round(lon/lonStep),count);
     }
     for (const [i, polygons] of areas.entries()) {
         if (!polygons.length) continue;
         L.polygon(polygons, {color:levels[i][1],weight:0.5,fillOpacity:0.88,smoothFactor:0,
             bubblingMouseEvents:false}).on("click", ({latlng}) => {
-            const key = Math.floor(latlng.lat/latStep) + "," + Math.floor(latlng.lng/lonStep);
-            if (grid.has(key)) map.openPopup("Треков в квадрате — " + grid.get(key), latlng);
+            const cell = grid.get(cellKey(latlng.lat, latlng.lng));
+            if (cell) map.openPopup("Треков в квадрате — " + cell.count, latlng);
         }).addTo(drawing);
     }
 }

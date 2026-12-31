@@ -5,7 +5,6 @@ from shutil import copytree
 
 import django
 from django.core.management import call_command
-from django.test import RequestFactory
 
 from demo import settings
 
@@ -17,20 +16,26 @@ def main():
     settings.STATIC_URL = "static/"
     django.setup()
     call_command("migrate", interactive=False, verbosity=0)
+    export_site(Path("_site"))
 
+
+def export_site(output):
     from routes.models import Route
-    from routes.views import route_map
+    from routes.views import render_map
 
-    output = Path("_site")
-    output.mkdir()
-    copytree("routes/static", output / "static")
+    copytree(Path(__file__).parent / "routes/static", output / "static", dirs_exist_ok=True)
     downloads = output / "routes" / "gpx"
-    downloads.mkdir(parents=True)
-    for route in Route.objects.filter(published=True, filename__isnull=False):
-        (downloads / route.filename).write_bytes(route.gpx)
+    downloads.mkdir(parents=True, exist_ok=True)
+    stale = set(downloads.glob("*.gpx"))
+    tracks = Route.objects.filter(published=True, filename__isnull=False)
+    for filename, data in tracks.values_list("filename", "gpx"):
+        path = downloads / filename
+        path.write_bytes(data)
+        stale.discard(path)
 
-    page = route_map(RequestFactory().get("/routes/"))
-    (output / "index.html").write_bytes(page.content)
+    (output / "index.html").write_text(render_map(), encoding="utf-8", newline="\n")
+    for path in stale:
+        path.unlink()
 
 
 if __name__ == "__main__":

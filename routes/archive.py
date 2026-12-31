@@ -22,22 +22,28 @@ def point(node):
     return [round(lat, 6), round(lon, 6)]
 
 
+def read_lines(nodes, point_tag):
+    lines = []
+    for node in nodes:
+        line = [point(p) for p in node.findall(point_tag)]
+        if len(line) >= 2:
+            lines.append(line)
+    return lines
+
+
 def segments(data, skip_tracks=0):
     try:
         root = fromstring(data, forbid_dtd=True)
-    except (ParseError, DefusedXmlException) as error:
+    except (ParseError, DefusedXmlException, LookupError) as error:
         raise ValueError("Некорректный XML") from error
     if root.tag.split("}")[-1] != "gpx" or skip_tracks < 0:
         raise ValueError("Некорректный GPX или число пропускаемых треков")
 
-    lines = []
-    for track in root.findall("{*}trk")[skip_tracks:]:
-        for segment in track.findall("{*}trkseg"):
-            lines.append([point(p) for p in segment.findall("{*}trkpt")])
+    tracks = root.findall("{*}trk")[skip_tracks:]
+    track_segments = (segment for track in tracks for segment in track.findall("{*}trkseg"))
+    lines = read_lines(track_segments, "{*}trkpt")
     if not lines:
-        for route in root.findall("{*}rte"):
-            lines.append([point(p) for p in route.findall("{*}rtept")])
-    lines = [line for line in lines if len(line) >= 2]
+        lines = read_lines(root.findall("{*}rte"), "{*}rtept")
     if not lines:
         raise ValueError("Нет линий хотя бы с двумя точками")
     return lines

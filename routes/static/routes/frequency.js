@@ -8,6 +8,10 @@ function crossings(a, b, cuts) {
     }
 }
 
+function cellKey(lat, lon) {
+    return Math.floor(lon / lonStep) + "," + Math.floor(lat / latStep);
+}
+
 function frequency(routes) {
     const cells = new Map();
     for (const route of routes) {
@@ -36,6 +40,6 @@ function frequency(routes) {
             }
         }
     }
-    return [...cells.values()];
+    return cells;
 }
-if (typeof module !== "undefined") module.exports = {frequency};
+if (typeof module !== "undefined") module.exports = {frequency, cellKey};
