@@ -4,7 +4,7 @@ from django import forms
 from django.contrib import admin
 from django.core.validators import FileExtensionValidator
 
-from .archive import segments
+from .archive import map_segments
 from .models import Route
 
 
@@ -24,36 +24,32 @@ class RouteForm(forms.ModelForm):
             raise forms.ValidationError("Размер файла превышает 2 МБ.")
         if not upload and self.instance.pk is None:
             raise forms.ValidationError("Загрузите GPX с координатами маршрута.")
-        return upload
+        return upload.read() if upload else None
 
     def clean(self):
         data = super().clean()
         if self.errors or not {"upload", "skip_tracks"}.intersection(self.changed_data):
             return data
 
-        route = self.instance
         upload = data["upload"]
-        if not upload and not route.filename:
+        if not upload and not self.instance.filename:
             self.add_error("skip_tracks", "Пропуск треков доступен только для GPX.")
             return data
 
-        content = upload.read() if upload else route.gpx
         try:
-            lines = segments(content, data["skip_tracks"])
+            data["lines"] = map_segments(upload or self.instance.gpx, data["skip_tracks"])
         except ValueError as error:
             self.add_error("upload" if upload else "skip_tracks", str(error))
-            return data
-
-        if any(not (56.53 <= lat <= 57.1 and 60 <= lon <= 61.36)
-               for line in lines for lat, lon in line):
-            self.add_error("upload", "Трек выходит за границы карты Екатеринбурга.")
-            return data
-        route.lines = lines
-        if upload:
-            route.gpx = content
-            route.filename = f"{uuid4().hex}.gpx"
-            route.source = ""
         return data
+
+    def save(self, commit=True):
+        if "lines" in self.cleaned_data:
+            self.instance.lines = self.cleaned_data["lines"]
+        if upload := self.cleaned_data.get("upload"):
+            self.instance.gpx = upload
+            self.instance.filename = f"{uuid4().hex}.gpx"
+            self.instance.source = ""
+        return super().save(commit=commit)
 
 
 @admin.register(Route)

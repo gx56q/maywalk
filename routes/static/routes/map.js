@@ -80,95 +80,106 @@ map.on("zoomend resize", () => {
     byId("map").classList.toggle("overview", map.getZoom() < 10.3 || (mobile.matches && map.getZoom() < 11.4));
 });
 
-function range(field) {
-    const root = byId(field);
-    const low = byId(field + "From");
-    const high = byId(field + "To");
-    const values = [...new Set(routes.map(r => r[field]))].sort((a,b) => a-b);
-    const last = values.length - 1;
-    root.hidden = last < 1;
-    low.max = high.max = Math.max(last, 0);
-    const includes = n => n >= values[low.value] && n <= values[high.value];
-    const label = i => values[i].toLocaleString("ru", {useGrouping:false});
+function addYearButtons(years, selectYear) {
+    const counts = years.map(year => routes.filter(r => r.year === year).length);
+    const max = Math.max(...counts);
+    const histogram = byId("histogram");
 
-    function paint() {
-        if (last < 1) return;
-        const a = +low.value, b = +high.value;
-        root.querySelector("output").textContent = (a === b ? label(a) : label(a) + " – " + label(b))
-            + (field === "km" ? " км" : "");
-        root.style.setProperty("--from", a / last * 100 + "%");
-        root.style.setProperty("--to", b / last * 100 + "%");
-        low.setAttribute("aria-valuetext", label(a));
-        high.setAttribute("aria-valuetext", label(b));
-        low.style.zIndex = a === last ? 2 : 1;
-        for (const [i, bar] of root.querySelectorAll("button").entries()) {
-            bar.setAttribute("aria-pressed", i >= a && i <= b);
-        }
+    years.forEach((year, index) => {
+        const bar = element("button");
+        bar.title = year + " год · маршрутов: " + counts[index];
+        bar.setAttribute("aria-label", "Показать только " + year + " год");
+        bar.style.setProperty("--size", counts[index] / max * 100 + "%");
+        bar.append(element("span", String(year).slice(-2)));
+        bar.onclick = () => selectYear(index);
+        histogram.append(bar);
+    });
+}
+
+function paintRange(root, labels, from, to) {
+    const last = labels.length - 1;
+    const text = from === to ? labels[from] : labels[from] + " – " + labels[to];
+    root.querySelector("output").textContent = text + (root.id === "km" ? " км" : "");
+    root.style.setProperty("--from", from / last * 100 + "%");
+    root.style.setProperty("--to", to / last * 100 + "%");
+
+    for (const [i, bar] of root.querySelectorAll("button").entries()) {
+        bar.setAttribute("aria-pressed", i >= from && i <= to);
+    }
+}
+
+// Если границы совпали, направление первого движения определяет ручку.
+function startRangeDrag(event, low, high) {
+    if (event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    const slider = event.currentTarget;
+    const {left, width} = slider.getBoundingClientRect();
+    const index = e => (e.clientX - left) * Number(low.max) / width;
+    const middle = (low.valueAsNumber + high.valueAsNumber) / 2;
+    let handle;
+
+    slider.setPointerCapture(event.pointerId);
+    slider.onpointermove = e => {
+        if (e.pointerId !== event.pointerId) return;
+        const value = index(e);
+        handle ??= value < middle ? low : high;
+        handle.valueAsNumber = Math.round(value);
+        handle.dispatchEvent(new Event("input"));
+    };
+    slider.onlostpointercapture = () => {
+        slider.onpointermove = null;
+        slider.onlostpointercapture = null;
+        filter();
+    };
+    if (low.value !== high.value || Math.abs(index(event) - middle) > 0.5) {
+        slider.onpointermove(event);
+    }
+}
+
+function createRange(field) {
+    const root = byId(field);
+    const values = [...new Set(routes.map(r => r[field]))].sort((a, b) => a - b);
+    const last = values.length - 1;
+    if (last < 1) {
+        root.hidden = true;
+        return {includes: () => true, reset() {}};
     }
 
-    if (field === "year" && last < 16) {
-        const counts = values.map(year => routes.filter(r => r.year === year).length);
-        const max = Math.max(...counts);
-        values.forEach((value,i) => {
-            const bar = element("button");
-            bar.title = value + " год · маршрутов: " + counts[i];
-            bar.setAttribute("aria-label", "Показать только " + value + " год");
-            bar.style.setProperty("--size", counts[i] / max * 100 + "%");
-            bar.append(element("span", String(value).slice(-2)));
-            bar.onclick = () => {
-                if (+low.value === i && +high.value === i) {
-                    low.value = 0;
-                    high.value = last;
-                } else low.value = high.value = i;
-                paint();
-                filter();
-            };
-            byId("histogram").append(bar);
+    const labels = values.map(value => value.toLocaleString("ru", {useGrouping: false}));
+    const low = byId(field + "From");
+    const high = byId(field + "To");
+    low.max = high.max = last;
+
+    function setRange(from, to) {
+        low.value = from;
+        high.value = to;
+        low.setAttribute("aria-valuetext", labels[from]);
+        high.setAttribute("aria-valuetext", labels[to]);
+        low.style.zIndex = from === last ? 2 : 1;
+        paintRange(root, labels, from, to);
+    }
+
+    if (field === "year" && values.length <= 16) {
+        addYearButtons(values, i => {
+            if (low.valueAsNumber === i && high.valueAsNumber === i) setRange(0, last);
+            else setRange(i, i);
+            filter();
         });
     }
 
-    low.oninput = high.oninput = event => {
-        if (+low.value > +high.value) {
-            if (event.target === low) high.value = low.value;
-            else low.value = high.value;
-        }
-        paint();
-    };
+    low.oninput = () => setRange(low.valueAsNumber, Math.max(low.valueAsNumber, high.valueAsNumber));
+    high.oninput = () => setRange(Math.min(low.valueAsNumber, high.valueAsNumber), high.valueAsNumber);
     low.onchange = high.onchange = filter;
+    root.querySelector(".slider").onpointerdown = event => startRangeDrag(event, low, high);
 
-    // Захват всей полосы позволяет двигать любую границу, даже если ручки совпали.
-    const slider = root.querySelector(".slider");
-    slider.onpointerdown = event => {
-        if (event.button !== 0 || !event.isPrimary) return;
-        event.preventDefault();
-        const {left, width} = slider.getBoundingClientRect();
-        const index = e => (e.clientX - left) * last / width;
-        const middle = (+low.value + +high.value) / 2;
-        let handle;
-        slider.setPointerCapture(event.pointerId);
-        slider.onpointermove = e => {
-            if (e.pointerId !== event.pointerId) return;
-            const value = index(e);
-            if (!handle) handle = value < middle ? low : high;
-            handle.value = Math.round(value);
-            handle.dispatchEvent(new Event("input"));
-        };
-        slider.onlostpointercapture = () => {
-            slider.onpointermove = null;
-            filter();
-        };
-        if (low.value !== high.value || Math.abs(index(event) - middle) > 0.5) {
-            slider.onpointermove(event);
-        }
-    };
     return {
-        includes,
-        reset() { low.value = 0; high.value = last; paint(); }
+        includes: n => n >= values[low.value] && n <= values[high.value],
+        reset: () => setRange(0, last)
     };
 }
 
-const yearRange = range("year");
-const distanceRange = range("km");
+const yearRange = createRange("year");
+const distanceRange = createRange("km");
 for (const start of new Set(routes.map(r => r.start))) starts.add(new Option(start, start));
 
 function distance(r) {

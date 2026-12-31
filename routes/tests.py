@@ -1,3 +1,4 @@
+import csv
 import json
 import re
 
@@ -43,29 +44,33 @@ class GpxTests(SimpleTestCase):
 
 
 class MapTests(TestCase):
-    def test_ttrails_archive(self):
+    def test_public_sources_match_history(self):
+        history = json.loads((ARCHIVE / "history.json").read_text(encoding="utf-8"))
         routes = self.client.get(reverse("routes:map")).context["routes"]
-        tracks = [r for r in routes if r["source"].startswith("https://ttrails.ru/routes/")]
-        expected = {
-            (2013, 20): 114, (2016, 17): 104, (2017, 18): 140, (2017, 27): 225,
-            (2017, 50): 349, (2018, 18): 145, (2018, 35): 250,
-            (2019, 18): 137, (2019, 36): 274,
-        }
-        self.assertCountEqual([(r["year"], r["km"]) for r in tracks], expected.keys())
-        for r in tracks:
-            self.assertEqual(r["kind"], "bike" if r["year"] == 2013 else "walk")
-            self.assertEqual(len(r["lines"][0]), expected[r["year"], r["km"]])
-            self.assertNotIn("url", r)
+        sources = [r for r in routes if r["source"]]
+        self.assertCountEqual(sources, history)
+        self.assertEqual(len(routes), len(sources) + sum("url" in r for r in routes))
 
-    def test_organizer_tracks_replaced_without_duplicates(self):
-        tracks = Route.objects.filter(year=2024)
-        self.assertEqual(tracks.count(), 5)
-        for route in tracks:
-            data = (ARCHIVE / route.filename).read_bytes()
-            self.assertEqual(route.gpx, data)
-            self.assertEqual(route.lines, segments(data))
-        self.assertEqual([len(r.lines[0]) for r in tracks.order_by("filename")],
-                         [156, 248, 183, 349, 473])
+    def test_catalog_matches_downloads_and_geometry(self):
+        with (ARCHIVE / "routes.csv").open(encoding="utf-8-sig", newline="") as stream:
+            catalog = list(csv.DictReader(stream))
+        routes = self.client.get(reverse("routes:map")).context["routes"]
+        downloads = {r["file"]: r for r in routes if "url" in r}
+        self.assertCountEqual(downloads, [row["file"] for row in catalog])
+        for row in catalog:
+            with self.subTest(filename=row["file"]):
+                route = downloads[row["file"]]
+                self.assertEqual(route["kind"], row["kind"])
+                self.assertEqual(route["year"], int(row["year"]))
+                self.assertEqual(route["km"], float(row["km"]))
+                self.assertEqual(route["name"], row["name"])
+                self.assertEqual(route["start"], row["start"])
+                self.assertFalse(route["source"])
+                original = (ARCHIVE / row["file"]).read_bytes()
+                response = self.client.get(route["url"])
+                self.assertIn("attachment", response["Content-Disposition"])
+                self.assertEqual(b"".join(response.streaming_content), original)
+                self.assertEqual(route["lines"], segments(original, int(row["skip_tracks"])))
 
     def test_only_routes_with_tracks_are_listed(self):
         routes = self.client.get(reverse("routes:map")).context["routes"]
@@ -74,18 +79,6 @@ class MapTests(TestCase):
                 self.assertTrue(r["lines"])
                 self.assertTrue(all(len(line) >= 2 for line in r["lines"]))
                 self.assertTrue(r.get("url") or r["source"].startswith("https://"))
-
-    def test_historical_routes_keep_sources_separate_from_downloads(self):
-        routes = self.client.get(reverse("routes:map")).context["routes"]
-        tracks = [r for r in routes if r.get("url") and r["year"] in (2020, 2021)]
-        self.assertEqual(len(tracks), 7)
-        for route in tracks:
-            response = self.client.get(route["url"])
-            self.assertEqual(b"".join(response.streaming_content), (ARCHIVE / route["file"]).read_bytes())
-        public_map = next(r for r in routes if r["year"] == 2019 and r["km"] == 50)
-        self.assertTrue(public_map["lines"])
-        self.assertIn("idilesom.com", public_map["source"])
-        self.assertFalse(public_map.get("url"))
 
     def test_map_uses_real_archive(self):
         page = self.client.get(reverse("routes:map"))
@@ -100,13 +93,6 @@ class MapTests(TestCase):
             for line in route["lines"]:
                 self.assertTrue(all(56 < lat < 58 and 59 < lon < 62 for lat, lon in line))
 
-    def test_original_gpx(self):
-        response = self.client.get(reverse("routes:download", args=["2023-3.gpx"]))
-        self.assertEqual(response.status_code, 200)
-        self.assertIn("attachment", response["Content-Disposition"])
-        original = ARCHIVE / "2023-3.gpx"
-        self.assertEqual(b"".join(response.streaming_content), original.read_bytes())
-
     def test_only_listed_tracks_download(self):
         for name in ["missing.gpx", "routes.csv", "tests.py"]:
             url = reverse("routes:download", args=[name])
@@ -117,7 +103,7 @@ class AdminTests(TestCase):
     def setUp(self):
         self.url = reverse("admin:routes_route_add")
         self.staff = get_user_model().objects.create_superuser("editor")
-        self.fields = dict(name="Веломаршрут", km="20", year="2013", kind="bike",
+        self.fields = dict(name="Тестовый веломаршрут", km="20", year="2027", kind="bike",
                            start="Старт", skip_tracks="0", published="on")
 
     def test_staff_required(self):
@@ -134,7 +120,9 @@ class AdminTests(TestCase):
         upload = SimpleUploadedFile("route.gpx", (ARCHIVE / "2024-1.gpx").read_bytes())
         response = self.client.post(self.url, {**self.fields, "upload": upload})
         self.assertEqual(response.status_code, 302)
-        route = Route.objects.get(kind="bike", filename__isnull=False, published=True)
+        route = Route.objects.get(name=self.fields["name"], published=True)
+        download = self.client.get(reverse("routes:download", args=[route.filename]))
+        self.assertEqual(b"".join(download.streaming_content), (ARCHIVE / "2024-1.gpx").read_bytes())
         self.assertEqual(self.client.get(reverse("admin:auth_user_changelist")).status_code, 403)
         delete = reverse("admin:routes_route_delete", args=[route.pk])
         self.assertEqual(self.client.post(delete, {"post": "yes"}).status_code, 403)
@@ -149,6 +137,8 @@ class AdminTests(TestCase):
         self.assertEqual(response.status_code, 302)
         updated = Route.objects.get(pk=route.pk)
         self.assertEqual(updated.name, "Новое название")
+        routes = self.client.get(reverse("routes:map")).context["routes"]
+        self.assertIn(updated.name, [r["name"] for r in routes])
         self.assertEqual(updated.gpx, route.gpx)
         self.assertEqual(updated.lines, route.lines)
         self.assertEqual(updated.filename, route.filename)
@@ -165,7 +155,7 @@ class AdminTests(TestCase):
         for data in invalid:
             response = self.client.post(self.url, {**self.fields, **data})
             self.assertIn("upload", response.context["adminform"].form.errors)
-        self.assertFalse(Route.objects.filter(kind="bike", filename__isnull=False).exists())
+        self.assertFalse(Route.objects.filter(name=self.fields["name"]).exists())
 
     def test_changing_skip_tracks_rebuilds_lines_and_rejects_empty_result(self):
         self.client.force_login(self.staff)
@@ -206,33 +196,66 @@ class AdminTests(TestCase):
         Route.objects.update(published=False)
         self.assertEqual(self.client.get(reverse("routes:map")).context["routes"], [])
 
-    def test_admin_lifecycle(self):
+    def test_attaching_gpx_replaces_source_in_place(self):
         self.client.force_login(self.staff)
-        original = (ARCHIVE / "2023-1.gpx").read_bytes()
-        upload = SimpleUploadedFile("bike.gpx", original)
-        result = self.client.post(self.url, {**self.fields, "upload": upload})
-        self.assertEqual(result.status_code, 302)
-        route = Route.objects.get(kind="bike", filename__isnull=False)
+        route = Route.objects.create(
+            name="Маршрут по ссылке", year=2013, kind="bike", km=20, start="Старт",
+            source="https://example.org/track", lines=[[[56.8, 60.6], [56.9, 60.7]]], published=True,
+        )
         url = reverse("admin:routes_route_change", args=[route.pk])
+        original = (ARCHIVE / "2024-1.gpx").read_bytes()
+        initial = self.client.get(url).context["adminform"].form.initial
+        upload = SimpleUploadedFile("original.gpx", original)
+        response = self.client.post(url, {**initial, "upload": upload})
+        self.assertEqual(response.status_code, 302)
+        route.refresh_from_db()
+        self.assertEqual(route.source, "")
+        self.assertEqual(route.gpx, original)
+        routes = self.client.get(reverse("routes:map")).context["routes"]
+        published, = [r for r in routes if r["name"] == route.name]
+        self.assertEqual(published["file"], route.filename)
+        self.assertEqual(published["lines"], segments(original))
 
-        def public_bikes():
-            routes = self.client.get(reverse("routes:map")).context["routes"]
-            return [r for r in routes if r["kind"] == "bike" and r.get("url")]
+    def test_invalid_replacement_preserves_download(self):
+        self.client.force_login(self.staff)
+        route = Route.objects.get(filename="2024-1.gpx")
+        url = reverse("admin:routes_route_change", args=[route.pk])
+        invalid = SimpleUploadedFile("bad.gpx", b"<gpx/>")
+        response = self.client.post(url, {**self.fields, "upload": invalid})
 
-        bike, = public_bikes()
-        self.assertEqual(bike["lines"], segments(original))
-        self.assertEqual(b"".join(self.client.get(bike["url"]).streaming_content), original)
-        self.client.post(url, {**self.fields, "name": "Уралмаш"})
-        self.assertEqual(public_bikes()[0]["name"], "Уралмаш")
+        self.assertIn("upload", response.context["adminform"].form.errors)
+        download = self.client.get(reverse("routes:download", args=[route.filename]))
+        self.assertEqual(b"".join(download.streaming_content), route.gpx)
+        self.assertEqual(Route.objects.get(pk=route.pk).lines, route.lines)
+
+    def test_replacing_file_retires_old_download(self):
+        self.client.force_login(self.staff)
+        route = Route.objects.get(filename="2024-1.gpx")
+        url = reverse("admin:routes_route_change", args=[route.pk])
+        old_download = reverse("routes:download", args=[route.filename])
         replacement = (ARCHIVE / "2024-2.gpx").read_bytes()
-        new_file = SimpleUploadedFile("new.gpx", replacement)
-        self.client.post(url, {**self.fields, "upload": new_file})
-        self.assertEqual(self.client.get(bike["url"]).status_code, 404)
-        bike, = public_bikes()
-        self.assertEqual(bike["lines"], segments(replacement))
-        self.fields.pop("published")
-        self.client.post(url, self.fields)
-        self.assertFalse(public_bikes())
-        self.assertEqual(self.client.get(bike["url"]).status_code, 404)
+        upload = SimpleUploadedFile("new.gpx", replacement)
+        response = self.client.post(url, {**self.fields, "upload": upload})
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.get(old_download).status_code, 404)
+        route.refresh_from_db()
+        routes = self.client.get(reverse("routes:map")).context["routes"]
+        updated, = [r for r in routes if r.get("file") == route.filename]
+        self.assertEqual(updated["lines"], segments(replacement))
+        self.assertEqual(b"".join(self.client.get(updated["url"]).streaming_content), replacement)
+
+    def test_hiding_blocks_download_before_deletion(self):
+        self.client.force_login(self.staff)
+        route = Route.objects.get(filename="2024-1.gpx")
+        url = reverse("admin:routes_route_change", args=[route.pk])
+        initial = self.client.get(url).context["adminform"].form.initial
+        initial.pop("published")
+        self.assertEqual(self.client.post(url, initial).status_code, 302)
+
+        routes = self.client.get(reverse("routes:map")).context["routes"]
+        self.assertNotIn(route.filename, [r.get("file") for r in routes])
+        download = reverse("routes:download", args=[route.filename])
+        self.assertEqual(self.client.get(download).status_code, 404)
         self.client.post(reverse("admin:routes_route_delete", args=[route.pk]), {"post": "yes"})
         self.assertFalse(Route.objects.filter(pk=route.pk).exists())

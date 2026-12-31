@@ -49,23 +49,47 @@ def segments(data, skip_tracks=0):
     return lines
 
 
-def catalog():
-    routes = {}
+def map_segments(data, skip_tracks):
+    lines = segments(data, skip_tracks)
+    for line in lines:
+        for lat, lon in line:
+            if not (56.53 <= lat <= 57.1 and 60 <= lon <= 61.36):
+                raise ValueError("Трек выходит за границы карты Екатеринбурга.")
+    return lines
+
+
+def read_gpx_route(row):
+    filename = row["file"]
+    year = int(row["year"])
+    km = float(row["km"])
+    skip_tracks = int(row["skip_tracks"])
+    if not (1900 <= year <= 9999 and 0 < km < 1000 and row["kind"] in {"walk", "bike"}):
+        raise ValueError("Проверьте год, дистанцию и тип маршрута")
+
+    content = (ARCHIVE / filename).read_bytes()
+    return dict(
+        filename=filename, year=year, km=km, kind=row["kind"],
+        name=row["name"], start=row["start"], skip_tracks=skip_tracks,
+        gpx=content, lines=map_segments(content, skip_tracks),
+    )
+
+
+def gpx_routes():
+    filenames = set()
     with (ARCHIVE / "routes.csv").open(encoding="utf-8-sig", newline="") as stream:
         for row in csv.DictReader(stream):
             filename = row["file"]
-            if not re.fullmatch(r"[a-zA-Z0-9_-]+\.gpx", filename) or filename in routes:
+            if not re.fullmatch(r"[a-zA-Z0-9_-]+\.gpx", filename) or filename in filenames:
                 raise ValueError(f"Недопустимое или повторное имя файла {filename}")
+            filenames.add(filename)
             try:
-                year = int(row["year"])
-                km = float(row["km"])
-                skip_tracks = int(row["skip_tracks"])
-                if not (1900 <= year <= 9999 and 0 < km < 1000 and row["kind"] in {"walk", "bike"}):
-                    raise ValueError("Проверьте год, дистанцию и тип маршрута")
-                lines = segments((ARCHIVE / filename).read_bytes(), skip_tracks)
+                yield read_gpx_route(row)
             except (ValueError, OSError) as error:
                 raise ValueError(f"{filename} — {error}") from error
-            routes[filename] = dict(file=filename, year=year, km=km, kind=row["kind"],
-                                    name=row["name"], start=row["start"], lines=lines,
-                                    skip_tracks=skip_tracks)
-    return routes
+
+
+def load_archive(apps, schema_editor):
+    route = apps.get_model("routes", "Route")
+    rows = [route(published=True, **data) for data in gpx_routes()]
+    rows.extend(route(published=True, **data) for data in historical_routes())
+    route.objects.using(schema_editor.connection.alias).bulk_create(rows)
