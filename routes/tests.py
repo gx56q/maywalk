@@ -2,6 +2,7 @@ import json
 import re
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
@@ -124,6 +125,34 @@ class AdminTests(TestCase):
         self.client.force_login(get_user_model().objects.create_user("guest"))
         self.assertEqual(self.client.get(self.url).status_code, 302)
 
+    def test_editor_can_publish_without_access_to_users_or_deletion(self):
+        editor = get_user_model().objects.create_user("organizer", is_staff=True)
+        editor.user_permissions.set(Permission.objects.filter(
+            content_type__app_label="routes", codename__in=["view_route", "add_route", "change_route"]
+        ))
+        self.client.force_login(editor)
+        upload = SimpleUploadedFile("route.gpx", (ARCHIVE / "2024-1.gpx").read_bytes())
+        response = self.client.post(self.url, {**self.fields, "upload": upload})
+        self.assertEqual(response.status_code, 302)
+        route = Route.objects.get(kind="bike", filename__isnull=False, published=True)
+        self.assertEqual(self.client.get(reverse("admin:auth_user_changelist")).status_code, 403)
+        delete = reverse("admin:routes_route_delete", args=[route.pk])
+        self.assertEqual(self.client.post(delete, {"post": "yes"}).status_code, 403)
+
+    def test_editing_metadata_keeps_the_original_file_and_geometry(self):
+        self.client.force_login(self.staff)
+        route = Route.objects.get(filename="2023-2.gpx")
+        url = reverse("admin:routes_route_change", args=[route.pk])
+        form = self.client.get(url).context["adminform"].form
+        self.assertTrue({"gpx", "lines"} <= form.instance.get_deferred_fields())
+        response = self.client.post(url, {**form.initial, "name": "Новое название"})
+        self.assertEqual(response.status_code, 302)
+        updated = Route.objects.get(pk=route.pk)
+        self.assertEqual(updated.name, "Новое название")
+        self.assertEqual(updated.gpx, route.gpx)
+        self.assertEqual(updated.lines, route.lines)
+        self.assertEqual(updated.filename, route.filename)
+
     def test_rejects_missing_or_invalid_gpx(self):
         self.client.force_login(self.staff)
         invalid = [
@@ -138,6 +167,22 @@ class AdminTests(TestCase):
             self.assertIn("upload", response.context["adminform"].form.errors)
         self.assertFalse(Route.objects.filter(kind="bike", filename__isnull=False).exists())
 
+    def test_changing_skip_tracks_rebuilds_lines_and_rejects_empty_result(self):
+        self.client.force_login(self.staff)
+        route = Route.objects.get(filename="2023-2.gpx")
+        url = reverse("admin:routes_route_change", args=[route.pk])
+        initial = self.client.get(url).context["adminform"].form.initial
+        response = self.client.post(url, {**initial, "skip_tracks": 0})
+        self.assertEqual(response.status_code, 302)
+        route.refresh_from_db()
+        self.assertEqual(route.lines, segments(route.gpx))
+
+        invalid = self.client.post(url, {**initial, "skip_tracks": 100})
+        self.assertIn("skip_tracks", invalid.context["adminform"].form.errors)
+        route.refresh_from_db()
+        self.assertEqual(route.skip_tracks, 0)
+        self.assertEqual(route.lines, segments(route.gpx))
+
     def test_list_editor_hides_route_and_keeps_track(self):
         self.client.force_login(self.staff)
         url = reverse("admin:routes_route_changelist")
@@ -150,6 +195,7 @@ class AdminTests(TestCase):
             if i:
                 post[f"form-{i}-published"] = "on"
         original = forms[0].instance
+        self.assertTrue({"gpx", "lines"} <= original.get_deferred_fields())
         self.assertEqual(self.client.post(url, {**post, "_save": "1"}).status_code, 302)
         hidden = Route.objects.get(pk=original.pk)
         self.assertFalse(hidden.published)

@@ -23,8 +23,7 @@ const streets = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
 });
 const drawing = L.layerGroup().addTo(map);
 const starts = byId("start");
-const omitted = new Set();
-const groups = new Map();
+const groups = [];
 let kind = "";
 let matches = [];
 let visible = [];
@@ -201,23 +200,20 @@ function checkBox(label, change) {
 }
 
 function setSelected(items, checked) {
-    for (const r of items) {
-        if (checked) omitted.delete(r);
-        else omitted.add(r);
-    }
+    for (const r of items) r.check.checked = checked;
     redraw(true);
 }
 
 function makeRow(r) {
     const row = element("div", undefined, "row");
     const label = [r.name, r.year, distance(r)].join(", ");
-    r.check = checkBox("Показать " + label, checked => setSelected([r], checked));
+    r.check = checkBox("Показать " + label, () => redraw(true));
     const button = element("button");
     button.append(element("span", r.name), element("b", distance(r)));
     button.title = "Приблизить — " + label;
     button.onclick = () => {
         hidePanel();
-        omitted.delete(r);
+        r.check.checked = true;
         heat = false;
         redraw(false);
         selectRoute(r);
@@ -232,7 +228,7 @@ function filter() {
     }
     matches = routes.filter(r => yearRange.includes(r.year) && distanceRange.includes(r.km)
         && (!starts.value || starts.value === r.start) && (!kind || kind === r.kind));
-    groups.clear();
+    groups.length = 0;
     const list = byId("list");
     list.replaceChildren();
     for (const year of years) {
@@ -241,7 +237,7 @@ function filter() {
         const section = element("section");
         const header = element("label", undefined, "year");
         const check = checkBox("Все маршруты за " + year, checked => setSelected(items, checked));
-        groups.set(year, {check, items});
+        groups.push({check, items});
         section.style.setProperty("--route", colors.get(year));
         const start = items.every(r => r.start === items[0].start) ? items[0].start : "Разные старты";
         header.append(check, element("strong", year), element("i"), element("small", start));
@@ -315,9 +311,8 @@ function redraw(zoom) {
     map.closePopup();
     closeDetail();
     drawing.clearLayers();
-    visible = matches.filter(r => !omitted.has(r));
-    for (const r of matches) r.check.checked = !omitted.has(r);
-    for (const {items, check} of groups.values()) {
+    visible = matches.filter(r => r.check.checked);
+    for (const {items, check} of groups) {
         check.checked = items.every(r => r.check.checked);
         check.indeterminate = !check.checked && items.some(r => r.check.checked);
     }
@@ -347,7 +342,7 @@ function redraw(zoom) {
 }
 
 function reset() {
-    omitted.clear();
+    for (const r of routes) r.check.checked = true;
     starts.value = kind = "";
     yearRange.reset();
     distanceRange.reset();

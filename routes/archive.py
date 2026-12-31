@@ -59,12 +59,13 @@ def catalog():
             try:
                 year = int(row["year"])
                 km = float(row["km"])
-                if not (1 <= year <= 9999 and 0 < km < 1000 and row["kind"] in {"walk", "bike"}):
+                skip_tracks = int(row["skip_tracks"])
+                if not (1900 <= year <= 9999 and 0 < km < 1000 and row["kind"] in {"walk", "bike"}):
                     raise ValueError("Проверьте год, дистанцию и тип маршрута")
-                lines = segments((ARCHIVE / filename).read_bytes(), int(row["skip_tracks"]))
+                lines = segments((ARCHIVE / filename).read_bytes(), skip_tracks)
             except (ValueError, OSError) as error:
                 raise ValueError(f"{filename} — {error}") from error
             routes[filename] = dict(file=filename, year=year, km=km, kind=row["kind"],
                                     name=row["name"], start=row["start"], lines=lines,
-                                    skip_tracks=int(row["skip_tracks"]))
+                                    skip_tracks=skip_tracks)
     return routes

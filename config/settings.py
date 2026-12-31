@@ -1,14 +1,15 @@
-"""Настройки только для локального показа карты."""
+"""Общие настройки и локальный запуск через manage.py."""
 from pathlib import Path
 from secrets import token_urlsafe
 
-SECRET_KEY = token_urlsafe()
+BASE_DIR = Path(__file__).resolve().parent.parent
+SECRET_KEY = token_urlsafe(48)
 DEBUG = True
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
-ROOT_URLCONF = "demo.urls"
+ROOT_URLCONF = "config.urls"
 DATABASES = {"default": {
     "ENGINE": "django.db.backends.sqlite3",
-    "NAME": Path(__file__).resolve().parent.parent / "db.sqlite3",
+    "NAME": BASE_DIR / "db.sqlite3",
 }}
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 INSTALLED_APPS = [
@@ -45,5 +46,6 @@ AUTH_PASSWORD_VALIDATORS = [
                  "NumericPasswordValidator", "UserAttributeSimilarityValidator")
 ]
 STATIC_URL = "/static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
 LANGUAGE_CODE = "ru"
 TIME_ZONE = "Asia/Yekaterinburg"

@@ -18,31 +18,41 @@ class RouteForm(forms.ModelForm):
         model = Route
         fields = ["name", "year", "kind", "km", "start", "upload", "skip_tracks", "published"]
 
+    def clean_upload(self):
+        upload = self.cleaned_data["upload"]
+        if upload and upload.size > 2 * 1024 * 1024:
+            raise forms.ValidationError("Размер файла превышает 2 МБ.")
+        if not upload and self.instance.pk is None:
+            raise forms.ValidationError("Загрузите GPX с координатами маршрута.")
+        return upload
+
     def clean(self):
         data = super().clean()
-        if self.errors:
+        if self.errors or not {"upload", "skip_tracks"}.intersection(self.changed_data):
             return data
-        upload = data.get("upload")
+
         route = self.instance
+        upload = data["upload"]
+        if not upload and not route.filename:
+            self.add_error("skip_tracks", "Пропуск треков доступен только для GPX.")
+            return data
+
+        content = upload.read() if upload else route.gpx
+        try:
+            lines = segments(content, data["skip_tracks"])
+        except ValueError as error:
+            self.add_error("upload" if upload else "skip_tracks", str(error))
+            return data
+
+        if any(not (56.53 <= lat <= 57.1 and 60 <= lon <= 61.36)
+               for line in lines for lat, lon in line):
+            self.add_error("upload", "Трек выходит за границы карты Екатеринбурга.")
+            return data
+        route.lines = lines
         if upload:
-            if upload.size > 2 * 1024 * 1024:
-                self.add_error("upload", "Размер файла превышает 2 МБ.")
-                return data
-            route.gpx = upload.read()
+            route.gpx = content
             route.filename = f"{uuid4().hex}.gpx"
             route.source = ""
-        if route.gpx:
-            try:
-                route.lines = segments(route.gpx, data["skip_tracks"])
-                if any(not (56.53 <= lat <= 57.1 and 60 <= lon <= 61.36)
-                       for line in route.lines for lat, lon in line):
-                    self.add_error("upload", "Трек выходит за границы карты Екатеринбурга.")
-            except ValueError as error:
-                self.add_error("upload", str(error))
-        elif not route.lines:
-            self.add_error("upload", "Загрузите GPX с координатами маршрута.")
-        elif data["skip_tracks"]:
-            self.add_error("skip_tracks", "Пропуск треков доступен только для GPX.")
         return data
 
 
@@ -54,3 +64,6 @@ class RouteAdmin(admin.ModelAdmin):
     search_fields = ["name", "start"]
     list_editable = ["published"]
     readonly_fields = ["filename", "source"]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).defer("gpx", "lines")

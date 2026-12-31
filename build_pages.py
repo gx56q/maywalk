@@ -6,11 +6,11 @@ from shutil import copytree
 import django
 from django.core.management import call_command
 
-from demo import settings
+from config import settings
 
 
 def main():
-    os.environ["DJANGO_SETTINGS_MODULE"] = "demo.settings"
+    os.environ["DJANGO_SETTINGS_MODULE"] = "config.settings"
     settings.DATABASES["default"]["NAME"] = ":memory:"
     settings.FORCE_SCRIPT_NAME = "./"
     settings.STATIC_URL = "static/"
